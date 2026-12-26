@@ -20,7 +20,13 @@ Common use cases include:
 
 * Users running their own private Algod nodes
 * Teams working with custom network configurations
-* Connecting to fallback nodes (like Nodely's [backup endpoints](https://nodely.io/docs/free/backup/)) when the primary node is unavailable
+* Connecting to a backup node when the primary node is unavailable
+
+### Choosing a backup node
+
+Choose an **Algod API** endpoint for the network you're configuring. For example, [Nodely's backup endpoints](https://nodely.io/docs/free/backup/) include two similar TestNet hosts. Use `testnet-api.algonode.xyz` for Algod. The `testnet-idx.algonode.xyz` host serves the Indexer.
+
+For other hosted nodes, compare networks, available APIs and usage limits in the [Chain.Love](https://algorand.chain.love/toolbox/apis) Algorand directory. Get the Algod base URL and authentication requirements from the provider.
 
 ### Basic Usage
 
@@ -28,6 +34,8 @@ The `useNetwork` hook/composable provides two methods for managing node configur
 
 * `updateAlgodConfig` - Update a network's node configuration
 * `resetNetworkConfig` - Reset a network's configuration to defaults
+
+The examples below update TestNet. If another network is active, the client keeps using it until you [switch to TestNet](switching-networks.md). `updateAlgodConfig` keeps any fields you omit, so these examples explicitly clear the previous node's token and custom headers when switching to a public endpoint.
 
 {% tabs %}
 {% tab title="React" %}
@@ -38,26 +46,27 @@ function NodeConfig() {
   const { updateAlgodConfig, resetNetworkConfig } = useNetwork()
 
   const handleNodeChange = () => {
-    // Update node configuration for MainNet
-    updateAlgodConfig('mainnet', {
-      baseServer: 'https://secondary-node.com',
+    // Update node configuration for TestNet
+    updateAlgodConfig('testnet', {
+      baseServer: 'https://testnet-api.algonode.xyz',
       port: '443',
-      token: ''
+      token: '',
+      headers: {}
     })
   }
 
   const handleReset = () => {
-    // Reset MainNet back to default configuration
-    resetNetworkConfig('mainnet')
+    // Reset TestNet back to default configuration
+    resetNetworkConfig('testnet')
   }
 
   return (
     <div>
       <button onClick={handleNodeChange}>
-        Use Secondary Node
+        Use TestNet Backup
       </button>
       <button onClick={handleReset}>
-        Reset Node
+        Reset TestNet
       </button>
     </div>
   )
@@ -75,9 +84,10 @@ function NodeConfig() {
   const handleNodeChange = () => {
     // Update node configuration for TestNet
     updateAlgodConfig('testnet', {
-      baseServer: 'https://testnet-api.algonode.cloud',
+      baseServer: 'https://testnet-api.algonode.xyz',
       port: '443',
-      token: ''
+      token: '',
+      headers: {}
     })
   }
 
@@ -90,10 +100,10 @@ function NodeConfig() {
 <template>
   <div>
     <button @click="handleNodeChange">
-      Use AlgoNode
+      Use TestNet Backup
     </button>
     <button @click="handleReset">
-      Reset Node
+      Reset TestNet
     </button>
   </div>
 </template>
@@ -110,9 +120,10 @@ function NodeConfig() {
   const handleNodeChange = () => {
     // Update node configuration for TestNet
     updateAlgodConfig('testnet', {
-      baseServer: 'https://testnet-api.algonode.cloud',
+      baseServer: 'https://testnet-api.algonode.xyz',
       port: '443',
-      token: ''
+      token: '',
+      headers: {}
     })
   }
 
@@ -124,10 +135,10 @@ function NodeConfig() {
   return (
     <div>
       <button onClick={handleNodeChange}>
-        Use AlgoNode
+        Use TestNet Backup
       </button>
       <button onClick={handleReset}>
-        Reset Node
+        Reset TestNet
       </button>
     </div>
   )
@@ -145,9 +156,10 @@ function NodeConfig() {
   const handleNodeChange = () => {
     // Update node configuration for TestNet
     updateAlgodConfig('testnet', {
-      baseServer: 'https://testnet-api.algonode.cloud',
+      baseServer: 'https://testnet-api.algonode.xyz',
       port: '443',
-      token: ''
+      token: '',
+      headers: {}
     })
   }
 
@@ -159,10 +171,10 @@ function NodeConfig() {
 
 <div>
   <button onclick={handleNodeChange}>
-    Use AlgoNode
+    Use TestNet Backup
   </button>
-  <button @click={handleReset}>
-    Reset Node
+  <button onclick={handleReset}>
+    Reset TestNet
   </button>
 </div>
 ```
@@ -175,16 +187,20 @@ Node configurations are automatically saved to local storage. This means:
 
 * Custom configurations persist across page reloads
 * Each network's configuration can be customized independently
-* Resetting a network only affects that specific network's configuration
+* Resetting a network restores the settings your app supplied for that network, or the built-in defaults if you used them
+
+The browser stores custom tokens and headers along with the server URL. Keep private API keys out of client-side node configurations.
 
 ### Configuration Options
 
-When updating node configurations, you can provide any of these settings:
+The second argument to `updateAlgodConfig` is a `Partial<AlgodConfig>`. You can import `AlgodConfig` from `@txnlab/use-wallet`. Its fields are shown below.
 
 ```typescript
+import type algosdk from 'algosdk'
+
 interface AlgodConfig {
-  // API token or authentication header
-  token: string | algosdk.AlgodTokenHeader | algosdk.CustomTokenHeader
+  // API token, authentication header or custom HTTP client
+  token: string | algosdk.AlgodTokenHeader | algosdk.CustomTokenHeader | algosdk.BaseHTTPClient
 
   // Base URL of the node
   baseServer: string
@@ -209,7 +225,9 @@ No additional steps are needed to start using the new node.
 
 ### Example Form
 
-Here's a complete example showing how to implement a node configuration form:
+The form below replaces the active network's server, port and token, and clears the previous node's custom headers. Keep an empty port as `''` so the SDK uses the URL's default port. If you save `undefined` instead, the field disappears from local storage and an app-supplied port can return on reload.
+
+This example assumes the user stays on the same network while editing. Reset restores the client settings. If you also want to update the input fields, repopulate them from the restored configuration.
 
 {% tabs %}
 {% tab title="React" %}
@@ -232,15 +250,16 @@ function NodeConfigForm() {
   })
   const [error, setError] = useState('')
 
-  const handleSubmit = async ((e): React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setError('')
 
     try {
-      await updateAlgodConfig(activeNetwork, {
+      updateAlgodConfig(activeNetwork, {
         baseServer: formData.baseServer,
-        port: formData.port || undefined,
-        token: formData.token || ''
+        port: formData.port,
+        token: formData.token || '',
+        headers: {}
       })
     } catch (error: any) {
       setError(error.message)
@@ -304,7 +323,7 @@ function NodeConfigForm() {
 {% tab title="Vue" %}
 ```typescript
 <script setup lang="ts">
-  import { ref, computed } from 'vue'
+  import { ref } from 'vue'
   import { useNetwork } from '@txnlab/use-wallet-vue'
 
   const {
@@ -322,15 +341,16 @@ function NodeConfigForm() {
 
   const error = ref('')
 
-  const handleSubmit = async ((e): Event) => {
+  const handleSubmit = (e: Event) => {
     e.preventDefault()
     error.value = ''
 
     try {
-      await updateAlgodConfig(activeNetwork.value, {
+      updateAlgodConfig(activeNetwork.value, {
         baseServer: formData.value.baseServer,
-        port: formData.value.port || undefined,
-        token: formData.value.token || ''
+        port: formData.value.port,
+        token: formData.value.token || '',
+        headers: {}
       })
     } catch (err: any) {
       error.value = err.message
@@ -407,15 +427,16 @@ function NodeConfigForm() {
   
   const [error, setError] = createSignal('')
 
-  const handleSubmit = async ((e): Event) => {
+  const handleSubmit = (e: Event) => {
     e.preventDefault()
     setError('')
 
     try {
-      await updateAlgodConfig(activeNetwork(), {
+      updateAlgodConfig(activeNetwork(), {
         baseServer: formData().baseServer,
-        port: formData().port || undefined,
-        token: formData().token || ''
+        port: formData().port,
+        token: formData().token || '',
+        headers: {}
       })
     } catch (err: any) {
       setError(err.message)
@@ -494,17 +515,18 @@ function NodeConfigForm() {
     token: ''
   })
 
-  const error = $state('')
+  let error = $state('')
 
-  const handleSubmit = async ((e): Event) => {
+  const handleSubmit = (e: Event) => {
     e.preventDefault()
     error = ''
 
     try {
-      await updateAlgodConfig(activeNetwork.current, {
+      updateAlgodConfig(activeNetwork.current, {
         baseServer: formData.baseServer,
-        port: formData.port || undefined,
-        token: formData.token || ''
+        port: formData.port,
+        token: formData.token || '',
+        headers: {}
       })
     } catch (err: any) {
       error = err.message
@@ -512,12 +534,13 @@ function NodeConfigForm() {
   }
 </script>
 
-<form @submit="handleSubmit">
+<form onsubmit={handleSubmit}>
   <h3>Configure {activeNetwork.current} Node</h3>
   
   <div>
-    <label>Server URL:</label>
+    <label for="algod-server">Server URL:</label>
     <input
+      id="algod-server"
       type="url"
       bind:value={formData.baseServer}
       required
@@ -525,8 +548,9 @@ function NodeConfigForm() {
   </div>
 
   <div>
-    <label>Port:</label>
+    <label for="algod-port">Port:</label>
     <input
+      id="algod-port"
       type="text"
       bind:value={formData.port}
       placeholder="Optional"
@@ -534,8 +558,9 @@ function NodeConfigForm() {
   </div>
 
   <div>
-    <label>Token:</label>
+    <label for="algod-token">Token:</label>
     <input
+      id="algod-token"
       type="password"
       bind:value={formData.token}
       placeholder="Optional"
@@ -544,7 +569,7 @@ function NodeConfigForm() {
 
   {#if error}
     <div class="error">
-      {{ error }}
+      {error}
     </div>
   {/if}
 
